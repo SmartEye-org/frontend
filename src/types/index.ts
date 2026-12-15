@@ -32,6 +32,13 @@ export interface Camera {
   frame_count: number;
   status: CameraStatus;
   building_id: string;
+  // Phase 1: floor placement
+  floor_id?: string | null;
+  map_x?: number | null;
+  map_y?: number | null;
+  fov_angle?: number | null;
+  fov_width?: number | null;
+  fov_range?: number | null;
   created_at: Date;
   updated_at: Date;
 }
@@ -71,6 +78,7 @@ export interface Violation {
   id: string
   track_id: string
   type: string
+  violation_type?: string
   severity: 'low' | 'medium' | 'high' | 'critical'
   camera_id: string
   location: string
@@ -80,8 +88,46 @@ export interface Violation {
   video_url?: string
   resolved: boolean
   acknowledged?: boolean
+  acknowledged_at?: string
   person_type?: 'resident' | 'guest' | 'unknown'
   person_name?: string
+  // Phase 1: floor placement
+  floor_id?: string | null
+  map_x?: number | null
+  map_y?: number | null
+  ai_metadata?: {
+    confidence?: number
+    bbox?: [number, number, number, number]
+    track_id?: string
+  } | null
+}
+
+/** Floor entity */
+export interface Floor {
+  id: string
+  building_id: string
+  name: string
+  level: number
+  map_image_url?: string | null
+  map_width?: number | null
+  map_height?: number | null
+  created_at: string
+  updated_at: string
+}
+
+/** Socket.IO violation event payload (Phase 1) */
+export interface ViolationEvent {
+  event_id: string
+  type: 'violation'
+  building_id: string | null
+  floor_id: string | null
+  camera_id: string
+  violation_type: string
+  severity: 'low' | 'medium' | 'high' | 'critical'
+  timestamp: string
+  map_anchor: { x: number | null; y: number | null; source: string }
+  evidence: { snapshot_url: string | null; video_url: string | null }
+  ai: { confidence?: number; bbox?: number[]; track_id?: string }
 }
 
 export interface Statistics {

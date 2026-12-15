@@ -20,6 +20,8 @@ import {
   Settings,
   LogOut,
   User,
+  LayoutDashboard,
+  MapPin,
 } from "lucide-react";
 import {
   DropdownMenu,
@@ -39,6 +41,8 @@ const items: Item[] = [
   { title: "Dashboard", href: "/dashboard", icon: LayoutGrid },
   { title: "Live Monitoring", href: "/live-monitoring", icon: Camera },
   { title: "Monitoring Center", href: "/monitoring-center", icon: Monitor },
+  { title: "Floorplan Center", href: "/monitoring-center/floorplan", icon: LayoutDashboard },
+  { title: "Camera Placement", href: "/monitoring-center/camera-placement", icon: MapPin },
   { title: "User Management", href: "/user-management", icon: User },
   { title: "Notification", href: "/notification", icon: BellRing },
 ];

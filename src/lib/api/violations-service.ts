@@ -3,6 +3,7 @@ import type { ApiResponse, Violation } from '@/types';
 
 export interface ViolationsFilter {
   camera_id?: string;
+  floor_id?: string;
   severity?: string;
   type?: string;
   resolved?: boolean;
@@ -52,7 +53,7 @@ class ViolationsService extends BaseApiService {
     return res.data;
   }
 
-  async resolveViolation(id: string): Promise<Violation> {
+  async resolveViolation(id: string, _notes?: string): Promise<Violation> {
     const res = await this.patch<ApiResponse<Violation>>(`/${id}/resolve`, {});
     return res.data;
   }
