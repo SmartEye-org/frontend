@@ -86,6 +86,14 @@ class CameraService extends BaseApiService {
     
     return response.data || { total: 0, streams: [] };
   }
+
+  /**
+   * Update camera (including floor placement fields)
+   */
+  async updateCamera(id: string, updates: Partial<Camera & { floor_id?: string | null; map_x?: number | null; map_y?: number | null }>): Promise<Camera> {
+    const response = await this.patch<ApiResponse<Camera>>(`/${id}`, updates);
+    return response.data!;
+  }
 }
 
 export const cameraService = new CameraService();
