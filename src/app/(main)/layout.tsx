@@ -1,7 +1,7 @@
 import { SidebarProvider } from "@/components/ui/sidebar";
-import AppSidebar from "@/components/main/app-sidebar";
-import PageHeader from "@/components/main/page-header";
-import { ProtectedRoute } from "@/components/auth/protected-route";
+import AppSidebar from "@/components/layout/app-sidebar";
+import PageHeader from "@/components/layout/page-header";
+import { ProtectedRoute } from "@/features/auth";
 
 
 export default function Layout({
