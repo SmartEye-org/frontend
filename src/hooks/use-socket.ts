@@ -1,8 +1,8 @@
 'use client';
 
-import { useEffect, useRef, useState, useCallback } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { wsClient } from '@/lib/api/websocket-client';
-import type { Detection, Violation } from '@/types';
+import type { Detection, Violation, ViolationEvent } from '@/features/violations';
 
 export interface RealtimeEvent {
   id: string;
@@ -18,6 +18,29 @@ interface UseSocketOptions {
   autoConnect?: boolean;
 }
 
+function normalizeViolation(payload: Violation | ViolationEvent): Violation {
+  if ('event_id' in payload) {
+    return {
+      id: payload.event_id,
+      track_id: payload.ai.track_id ?? '',
+      type: payload.violation_type,
+      violation_type: payload.violation_type,
+      severity: payload.severity,
+      camera_id: payload.camera_id,
+      location: '',
+      timestamp: payload.timestamp,
+      description: '',
+      snapshot_url: payload.evidence.snapshot_url ?? undefined,
+      video_url: payload.evidence.video_url ?? undefined,
+      resolved: false,
+      floor_id: payload.floor_id,
+      map_x: payload.map_anchor.x,
+      map_y: payload.map_anchor.y,
+    };
+  }
+  return payload;
+}
+
 export function useSocket(options: UseSocketOptions = {}) {
   const { maxEvents = 100, autoConnect = true } = options;
 
@@ -27,24 +50,19 @@ export function useSocket(options: UseSocketOptions = {}) {
   const [detections, setDetections] = useState<Detection[]>([]);
   const counterRef = useRef(0);
 
-  const addEvent = useCallback((event: RealtimeEvent) => {
-    setEvents((prev) => {
-      const next = [event, ...prev];
-      return next.slice(0, maxEvents);
-    });
-  }, [maxEvents]);
+  const addEvent = useCallback(
+    (event: RealtimeEvent) => {
+      setEvents((prev) => [event, ...prev].slice(0, maxEvents));
+    },
+    [maxEvents],
+  );
 
   useEffect(() => {
     if (!autoConnect) return;
 
     wsClient.connect();
+    const unsubscribeConn = wsClient.onConnectionChange(setIsConnected);
 
-    // Poll connection status
-    const pollInterval = setInterval(() => {
-      setIsConnected(wsClient.isConnected());
-    }, 1000);
-
-    // Detection handler
     const onDetection = (data: Detection) => {
       setDetections((prev) => [data, ...prev].slice(0, maxEvents));
       addEvent({
@@ -56,8 +74,8 @@ export function useSocket(options: UseSocketOptions = {}) {
       });
     };
 
-    // Violation handler
-    const onViolation = (data: Violation) => {
+    const onViolation = (raw: Violation | ViolationEvent) => {
+      const data = normalizeViolation(raw);
       setViolations((prev) => [data, ...prev].slice(0, 50));
       addEvent({
         id: `vio-${Date.now()}-${counterRef.current++}`,
@@ -72,7 +90,7 @@ export function useSocket(options: UseSocketOptions = {}) {
     wsClient.on('violation', onViolation);
 
     return () => {
-      clearInterval(pollInterval);
+      unsubscribeConn();
       wsClient.off('detection', onDetection);
       wsClient.off('violation', onViolation);
     };

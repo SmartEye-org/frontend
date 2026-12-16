@@ -1,163 +1,164 @@
-import { io, Socket } from 'socket.io-client'
-import { WS_URL } from '../constants'
-import type { Detection, Violation, Statistics } from '@/types'
+import { io, Socket } from 'socket.io-client';
+import { WS_URL } from '../constants';
+import type { FrameUpdate, StreamStatus } from '@/features/cameras';
+import type { Detection, Violation, ViolationEvent } from '@/features/violations';
+import type { Statistics } from '@/types';
 
-export type WebSocketEvent = 
+export type WebSocketEvent =
   | 'detection'
   | 'violation'
   | 'camera_status'
   | 'stats_update'
+  | 'frame_update'
+  | 'stream_status';
 
 export interface WebSocketEventData {
-  detection: Detection
-  violation: Violation
+  detection: Detection;
+  violation: Violation | ViolationEvent;
   camera_status: {
-    camera_id: string
-    status: 'online' | 'offline' | 'error'
-    timestamp: string
-  }
-  stats_update: Statistics
+    camera_id: string;
+    status: 'online' | 'offline' | 'error';
+    timestamp: string;
+  };
+  stats_update: Statistics;
+  frame_update: FrameUpdate;
+  stream_status: StreamStatus;
 }
 
 export type WebSocketCallback<T extends WebSocketEvent> = (
-  data: WebSocketEventData[T]
-) => void
+  data: WebSocketEventData[T],
+) => void;
 
-type AnyWebSocketCallback = 
+type ConnectionListener = (connected: boolean) => void;
+type ErrorListener = (message: string) => void;
+
+type AnyWebSocketCallback =
   | WebSocketCallback<'detection'>
   | WebSocketCallback<'violation'>
   | WebSocketCallback<'camera_status'>
   | WebSocketCallback<'stats_update'>
+  | WebSocketCallback<'frame_update'>
+  | WebSocketCallback<'stream_status'>;
 
-/**
- * WebSocket Client for real-time updates
- * Singleton pattern
- */
 class WebSocketClient {
-  private socket: Socket | null = null
-  private handlers: Map<WebSocketEvent, Set<AnyWebSocketCallback>> = new Map()
+  private socket: Socket | null = null;
+  private handlers: Map<WebSocketEvent, Set<AnyWebSocketCallback>> = new Map();
+  private connectionListeners: Set<ConnectionListener> = new Set();
+  private errorListeners: Set<ErrorListener> = new Set();
 
   connect(): void {
-    if (this.socket?.connected) {
-      console.log('WebSocket already connected')
-      return
+    if (this.socket) {
+      if (!this.socket.connected) {
+        this.socket.connect();
+      }
+      return;
     }
 
-    console.log('Connecting to WebSocket...', WS_URL)
-
     this.socket = io(WS_URL, {
-      transports: ['websocket'],
+      transports: ['websocket', 'polling'],
       reconnection: true,
       reconnectionDelay: 1000,
       reconnectionAttempts: 5,
-    })
+    });
 
     this.socket.on('connect', () => {
-      console.log('WebSocket connected:', this.socket?.id)
-    })
+      this.notifyConnection(true);
+    });
 
-    this.socket.on('disconnect', (reason) => {
-      console.log('WebSocket disconnected:', reason)
-    })
+    this.socket.on('disconnect', () => {
+      this.notifyConnection(false);
+    });
 
-    this.socket.on('error', (error) => {
-      console.error('WebSocket error:', error)
-    })
+    this.socket.on('connect_error', (err: Error) => {
+      this.notifyConnection(false);
+      this.errorListeners.forEach((cb) => cb(err.message));
+    });
 
-    this.socket.on('reconnect', (attemptNumber) => {
-      console.log('WebSocket reconnected after', attemptNumber, 'attempts')
-    })
-
-    this.setupEventHandlers()
+    this.setupEventHandlers();
   }
 
   disconnect(): void {
     if (this.socket) {
-      this.socket.disconnect()
-      this.socket = null
-      this.handlers.clear()
-      console.log('WebSocket disconnected')
+      this.socket.disconnect();
+      this.socket = null;
+      this.handlers.clear();
+      this.notifyConnection(false);
     }
   }
 
-  /**
-   * Subscribe to event with type safety
-   */
   on<T extends WebSocketEvent>(
     event: T,
-    callback: WebSocketCallback<T>
+    callback: WebSocketCallback<T>,
   ): void {
     if (!this.handlers.has(event)) {
-      this.handlers.set(event, new Set())
+      this.handlers.set(event, new Set());
     }
-    
-    const handlers = this.handlers.get(event)!
-    handlers.add(callback as AnyWebSocketCallback)
-    console.log(`Subscribed to ${event}`)
+    this.handlers.get(event)!.add(callback as AnyWebSocketCallback);
   }
 
-  /**
-   * Unsubscribe from event
-   */
   off<T extends WebSocketEvent>(
     event: T,
-    callback: WebSocketCallback<T>
+    callback: WebSocketCallback<T>,
   ): void {
-    const handlers = this.handlers.get(event)
-    if (handlers) {
-      handlers.delete(callback as AnyWebSocketCallback)
-      console.log(`Unsubscribed from ${event}`)
-    }
+    this.handlers.get(event)?.delete(callback as AnyWebSocketCallback);
+  }
+
+  onConnectionChange(listener: ConnectionListener): () => void {
+    this.connectionListeners.add(listener);
+    listener(this.isConnected());
+    return () => {
+      this.connectionListeners.delete(listener);
+    };
+  }
+
+  onConnectError(listener: ErrorListener): () => void {
+    this.errorListeners.add(listener);
+    return () => {
+      this.errorListeners.delete(listener);
+    };
   }
 
   emit<T = unknown>(event: string, data?: T): void {
     if (this.socket?.connected) {
-      this.socket.emit(event, data)
-      console.log(`Emitted ${event}`, data)
-    } else {
-      console.warn('Cannot emit, socket not connected')
+      this.socket.emit(event, data);
     }
   }
 
   isConnected(): boolean {
-    return this.socket?.connected ?? false
+    return this.socket?.connected ?? false;
+  }
+
+  private notifyConnection(connected: boolean): void {
+    this.connectionListeners.forEach((listener) => listener(connected));
   }
 
   private setupEventHandlers(): void {
-    if (!this.socket) return
+    if (!this.socket) return;
 
-    this.socket.on('detection', (data: Detection) => {
-      console.log('Received detection:', data)
-      this.notifyHandlers('detection', data)
-    })
+    const events: WebSocketEvent[] = [
+      'detection',
+      'violation',
+      'camera_status',
+      'stats_update',
+      'frame_update',
+      'stream_status',
+    ];
 
-    this.socket.on('violation', (data: Violation) => {
-      console.log('Received violation:', data)
-      this.notifyHandlers('violation', data)
-    })
-
-    this.socket.on('camera_status', (data: WebSocketEventData['camera_status']) => {
-      console.log('Camera status update:', data)
-      this.notifyHandlers('camera_status', data)
-    })
-
-    this.socket.on('stats_update', (data: Statistics) => {
-      console.log('Stats update:', data)
-      this.notifyHandlers('stats_update', data)
-    })
+    events.forEach((event) => {
+      this.socket?.on(event, (data: WebSocketEventData[typeof event]) => {
+        this.notifyHandlers(event, data);
+      });
+    });
   }
 
   private notifyHandlers<T extends WebSocketEvent>(
     event: T,
-    data: WebSocketEventData[T]
+    data: WebSocketEventData[T],
   ): void {
-    const handlers = this.handlers.get(event)
-    if (handlers) {
-      handlers.forEach((callback) => {
-        (callback as WebSocketCallback<T>)(data)
-      })
-    }
+    this.handlers.get(event)?.forEach((callback) => {
+      (callback as WebSocketCallback<T>)(data);
+    });
   }
 }
 
-export const wsClient = new WebSocketClient()
+export const wsClient = new WebSocketClient();
